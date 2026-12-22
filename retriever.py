@@ -1,14 +1,26 @@
-from sentence_transformers import SentenceTransformer
-import numpy as np
+"""Find the chunks most similar to a question."""
+from __future__ import annotations
 
-model = SentenceTransformer("paraphrase-multilingual-MiniLM-L12-v2")
+import faiss
 
-def retrieve(query, index, metadata, k=3):
-    q_emb = model.encode(query).astype("float32")
-    distances, indices = index.search(np.array([q_emb]), k)
+import config
+from embed_store import EmbedFn, embed
 
-    results = []
-    for i in indices[0]:
-        results.append(metadata[i])
 
-    return results
+def retrieve(
+    query: str,
+    index: faiss.Index,
+    chunks: list[dict],
+    k: int = config.TOP_K,
+    embed_fn: EmbedFn | None = None,
+) -> list[dict]:
+    """Return up to `k` chunks, best first, each with a similarity "score"."""
+    if not query.strip() or index.ntotal == 0 or k < 1:
+        return []
+    k = min(k, index.ntotal)
+    scores, ids = index.search((embed_fn or embed)([query]), k)
+    return [
+        {**chunks[i], "score": float(score)}
+        for score, i in zip(scores[0], ids[0])
+        if 0 <= i < len(chunks)
+    ]
